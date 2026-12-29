@@ -9,146 +9,134 @@
 
 package emlfilegeneration.actions;
 
-import com.mendix.systemwideinterfaces.core.IContext;
-import com.mendix.webui.CustomJavaAction;
-import com.mendix.systemwideinterfaces.core.IMendixObject;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import javax.activation.MimetypesFileTypeMap;
 import com.mendix.core.Core;
 import com.mendix.core.CoreException;
 import com.mendix.logging.ILogNode;
+import com.mendix.systemwideinterfaces.core.IContext;
+import com.mendix.systemwideinterfaces.core.IMendixObject;
+import com.mendix.systemwideinterfaces.core.UserAction;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLConnection;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Base64;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-public class JA_GenerateEMLFile extends CustomJavaAction<java.lang.Boolean>
+public class JA_GenerateEMLFile extends UserAction<java.lang.Boolean>
 {
-	private java.lang.String From;
-	private java.lang.String To;
-	private java.lang.String CC;
-	private java.lang.String BCC;
-	private java.lang.String Subject;
-	private java.lang.String HTMLBody;
-	private java.util.Date DateSent;
-	private java.lang.String EMLFileName;
-	private IMendixObject __OutputFileDocument;
-	private system.proxies.FileDocument OutputFileDocument;
-	private java.util.List<IMendixObject> __AttachmentList;
-	private java.util.List<system.proxies.FileDocument> AttachmentList;
+	private final java.lang.String From;
+	private final java.lang.String To;
+	private final java.lang.String CC;
+	private final java.lang.String BCC;
+	private final java.lang.String Subject;
+	private final java.lang.String HTMLBody;
+	private final java.util.Date DateSent;
+	private final java.lang.String EMLFileName;
+	/** @deprecated use OutputFileDocument.getMendixObject() instead. */
+	@java.lang.Deprecated(forRemoval = true)
+	private final IMendixObject __OutputFileDocument;
+	private final system.proxies.FileDocument OutputFileDocument;
+	/** @deprecated use com.mendix.utils.ListUtils.map(AttachmentList, com.mendix.systemwideinterfaces.core.IEntityProxy::getMendixObject) instead. */
+	@java.lang.Deprecated(forRemoval = true)
+	private final java.util.List<IMendixObject> __AttachmentList;
+	private final java.util.List<system.proxies.FileDocument> AttachmentList;
 
-	public JA_GenerateEMLFile(IContext context, java.lang.String From, java.lang.String To, java.lang.String CC, java.lang.String BCC, java.lang.String Subject, java.lang.String HTMLBody, java.util.Date DateSent, java.lang.String EMLFileName, IMendixObject OutputFileDocument, java.util.List<IMendixObject> AttachmentList)
+	public JA_GenerateEMLFile(
+		IContext context,
+		java.lang.String _from,
+		java.lang.String _to,
+		java.lang.String _cC,
+		java.lang.String _bCC,
+		java.lang.String _subject,
+		java.lang.String _hTMLBody,
+		java.util.Date _dateSent,
+		java.lang.String _eMLFileName,
+		IMendixObject _outputFileDocument,
+		java.util.List<IMendixObject> _attachmentList
+	)
 	{
 		super(context);
-		this.From = From;
-		this.To = To;
-		this.CC = CC;
-		this.BCC = BCC;
-		this.Subject = Subject;
-		this.HTMLBody = HTMLBody;
-		this.DateSent = DateSent;
-		this.EMLFileName = EMLFileName;
-		this.__OutputFileDocument = OutputFileDocument;
-		this.__AttachmentList = AttachmentList;
+		this.From = _from;
+		this.To = _to;
+		this.CC = _cC;
+		this.BCC = _bCC;
+		this.Subject = _subject;
+		this.HTMLBody = _hTMLBody;
+		this.DateSent = _dateSent;
+		this.EMLFileName = _eMLFileName;
+		this.__OutputFileDocument = _outputFileDocument;
+		this.OutputFileDocument = _outputFileDocument == null ? null : system.proxies.FileDocument.initialize(getContext(), _outputFileDocument);
+		this.__AttachmentList = _attachmentList;
+		this.AttachmentList = java.util.Optional.ofNullable(_attachmentList)
+			.orElse(java.util.Collections.emptyList())
+			.stream()
+			.map(attachmentListElement -> system.proxies.FileDocument.initialize(getContext(), attachmentListElement))
+			.collect(java.util.stream.Collectors.toList());
 	}
 
 	@java.lang.Override
 	public java.lang.Boolean executeAction() throws Exception
 	{
-		this.OutputFileDocument = this.__OutputFileDocument == null ? null : system.proxies.FileDocument.initialize(getContext(), __OutputFileDocument);
-
-		this.AttachmentList = java.util.Optional.ofNullable(this.__AttachmentList)
-			.orElse(java.util.Collections.emptyList())
-			.stream()
-			.map(__AttachmentListElement -> system.proxies.FileDocument.initialize(getContext(), __AttachmentListElement))
-			.collect(java.util.stream.Collectors.toList());
-
 		// BEGIN USER CODE
 		ILogNode logger = Core.getLogger("Generate EML File");
-		boolean emailWriteSuccess = false;
 
-		if (From.isEmpty() || To.isEmpty() || DateSent == null) {
+		if (isBlank(From) || isBlank(To) || DateSent == null) {
 			logger.warn("From, To, and DateSent should not be empty");
 			return false;
 		}
 
-		String attachments = "";
-
-		if (!__AttachmentList.isEmpty()) {
-			for (IMendixObject attachment : __AttachmentList) {
-				logger.info("id: " + attachment.getId());
-				if (attachment != null) {
-					logger.info("attachment not null: " + attachment.getId());
-					InputStream content = Core.getFileDocumentContent(getContext(), attachment);
-					String mimeType = (new MimetypesFileTypeMap())
-							.getContentType((String) attachment.getValue(getContext(), FILE_DOCUMENT_NAME));
-
-					try {
-						if (content != null) {
-							logger.info("content not null: " + attachment.getId());
-							String fileName = (String) attachment.getValue(getContext(), FILE_DOCUMENT_NAME);
-							attachments += "Content-Disposition: attachment; filename=" + fileName + ";\n"
-									+ "Content-Type: " + mimeType + "; name=" + fileName + ";\n\n"
-									+ new String(content.readAllBytes(), StandardCharsets.UTF_8) + "\n\n";
+		TimeZone timeZone = getContext().getSession() == null ? null : getContext().getSession().getTimeZone();
+		File tempFile = File.createTempFile("eml", ".tmp", Core.getConfiguration().getTempPath());
+		try {
+			try (OutputStream out = new BufferedOutputStream(new FileOutputStream(tempFile))) {
+				String boundary = "----=_Part_" + UUID.randomUUID().toString().replace("-", "");
+				writeHeaders(out, From, To, CC, BCC, Subject, DateSent, timeZone, boundary);
+				writeHtmlPart(out, boundary, HTMLBody);
+				for (IMendixObject attachment : __AttachmentList == null ? List.<IMendixObject>of() : __AttachmentList) {
+					if (attachment == null) {
+						continue;
+					}
+					String fileName = attachment.getValue(getContext(), FILE_DOCUMENT_NAME);
+					try (InputStream content = Core.getFileDocumentContent(getContext(), attachment)) {
+						if (content == null) {
+							logger.warn("Attachment '" + fileName + "' has no content and is skipped");
+							continue;
 						}
-					} catch (Exception e) {
-						throw new CoreException("Unable to attach attachment. " + e);
+						writeAttachmentPart(out, boundary, fileName, content);
 					}
 				}
+				write(out, "--" + boundary + "--" + CRLF);
 			}
-		}
 
-		StringBuilder EML = new StringBuilder();
-		EML.append("From: " + From + "\n");
-		EML.append("To: " + To + "\n");
-		EML.append("CC: " + (CC == null ? "" : CC) + "\n");
-		EML.append("BCC: " + (BCC == null ? "" : BCC) + "\n");
-		EML.append("Subject: " + Subject + "\n");
-		EML.append("Date: " + DateSent + "\n");
-		EML.append("MIME-Version: 1.0\n");
-		EML.append("Content-Type: multipart/mixed; boundary=frontier\n\n");
-		EML.append("--frontier\n");
-		EML.append("Content-Type: text/html; charset=utf-8\n\n");
-		EML.append(HTMLBody + "\n");
-		EML.append("--frontier\n");
-		EML.append(attachments);
-		String FileName;
-		if (Subject != null && Subject != "") {
-			FileName = Subject;
-		} else {
-			FileName = EMLFileName;
-		}
-				
-		Pattern pt = Pattern.compile("[^a-zA-Z0-9]");
-		Matcher match = pt.matcher(FileName);
-		while (match.find()) {
-			String s = match.group();
-			FileName = FileName.replaceAll("\\" + s, " ");
-		}
-		FileName = FileName.trim();
-
-		String temppath = Core.getConfiguration().getTempPath().getAbsolutePath();
-
-		String EMLFileNameValue = FileName + ".eml";
-		String filePath = temppath + "/" + EMLFileNameValue;
-		try (FileOutputStream fos = new FileOutputStream(filePath)) {
-			fos.write(EML.toString().getBytes(StandardCharsets.UTF_8));
-			try (FileInputStream fis = new FileInputStream(filePath)) {
-				OutputFileDocument.setName(EMLFileNameValue);
-				Core.storeFileDocumentContent(getContext(), OutputFileDocument.getMendixObject(), EMLFileNameValue,
-						fis);
+			String emlFileName = toFileName(Subject, EMLFileName);
+			try (InputStream in = new FileInputStream(tempFile)) {
+				OutputFileDocument.setName(emlFileName);
+				Core.storeFileDocumentContent(getContext(), OutputFileDocument.getMendixObject(), emlFileName, in);
 			}
 		} catch (IOException e) {
-			throw new CoreException("Unable to write EML file. " + e);
+			throw new CoreException("Unable to write EML file. " + e.getMessage(), e);
+		} finally {
+			if (!tempFile.delete()) {
+				tempFile.deleteOnExit();
+			}
 		}
 
 		return true;
-
-		
-		
-		// END USER CODE
+	// END USER CODE
 	}
 
 	/**
@@ -162,6 +150,139 @@ public class JA_GenerateEMLFile extends CustomJavaAction<java.lang.Boolean>
 	}
 
 	// BEGIN EXTRA CODE
-	private final static String FILE_DOCUMENT_NAME = "Name";
+	private static final String FILE_DOCUMENT_NAME = "Name";
+	private static final String CRLF = "\r\n";
+
+	private static boolean isBlank(String value) {
+		return value == null || value.trim().isEmpty();
+	}
+
+	private static void write(OutputStream out, String text) throws IOException {
+		out.write(text.getBytes(StandardCharsets.US_ASCII));
+	}
+
+	static void writeHeaders(OutputStream out, String from, String to, String cc, String bcc, String subject,
+			Date dateSent, TimeZone timeZone, String boundary) throws IOException {
+		SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, d MMM yyyy HH:mm:ss Z", Locale.ENGLISH);
+		dateFormat.setTimeZone(timeZone == null ? TimeZone.getTimeZone("UTC") : timeZone);
+		write(out, "From: " + encodeAddresses(from) + CRLF);
+		write(out, "To: " + encodeAddresses(to) + CRLF);
+		if (!isBlank(cc)) {
+			write(out, "Cc: " + encodeAddresses(cc) + CRLF);
+		}
+		if (!isBlank(bcc)) {
+			write(out, "Bcc: " + encodeAddresses(bcc) + CRLF);
+		}
+		write(out, "Subject: " + encodeText(singleLine(subject)) + CRLF);
+		write(out, "Date: " + dateFormat.format(dateSent) + CRLF);
+		write(out, "MIME-Version: 1.0" + CRLF);
+		write(out, "Content-Type: multipart/mixed; boundary=\"" + boundary + "\"" + CRLF + CRLF);
+	}
+
+	static void writeHtmlPart(OutputStream out, String boundary, String html) throws IOException {
+		write(out, "--" + boundary + CRLF);
+		write(out, "Content-Type: text/html; charset=utf-8" + CRLF);
+		write(out, "Content-Transfer-Encoding: base64" + CRLF + CRLF);
+		out.write(Base64.getMimeEncoder().encode((html == null ? "" : html).getBytes(StandardCharsets.UTF_8)));
+		write(out, CRLF);
+	}
+
+	static void writeAttachmentPart(OutputStream out, String boundary, String name, InputStream content) throws IOException {
+		String fileName = isBlank(name) ? "attachment" : singleLine(name);
+		String mimeType = URLConnection.guessContentTypeFromName(fileName);
+		boolean plainName = fileName.matches("[\\x20-\\x7E&&[^\"\\\\]]+");
+		write(out, "--" + boundary + CRLF);
+		write(out, "Content-Type: " + (mimeType == null ? "application/octet-stream" : mimeType));
+		if (!plainName) {
+			// Outlook reads the name from here when it holds characters outside plain ASCII.
+			write(out, ";" + CRLF + " name=\"" + encodeWords(fileName) + "\"");
+		}
+		write(out, CRLF + "Content-Transfer-Encoding: base64" + CRLF);
+		write(out, "Content-Disposition: attachment;" + CRLF + (plainName ? " filename=\"" + fileName + "\""
+				: " filename*=UTF-8''" + URLEncoder.encode(fileName, StandardCharsets.UTF_8)
+						.replace("+", "%20").replace("*", "%2A")));
+		write(out, CRLF + CRLF);
+		// Closing the encoder writes its final padding, so it must not close the file itself.
+		OutputStream keepOpen = new FilterOutputStream(out) {
+			@Override
+			public void write(byte[] bytes, int offset, int length) throws IOException {
+				out.write(bytes, offset, length);
+			}
+
+			@Override
+			public void close() throws IOException {
+				flush();
+			}
+		};
+		try (OutputStream base64 = Base64.getMimeEncoder().wrap(keepOpen)) {
+			content.transferTo(base64);
+		}
+		write(out, CRLF);
+	}
+
+	// Line breaks in a header value would let the value add headers of its own.
+	private static String singleLine(String value) {
+		return value == null ? "" : value.replaceAll("[\\r\\n]+", " ").trim();
+	}
+
+	// Encodes display names only; the address itself has to stay readable for mail clients.
+	private static String encodeAddresses(String value) {
+		String line = singleLine(value);
+		if (isAscii(line)) {
+			return line;
+		}
+		Matcher matcher = Pattern.compile("(\"[^\"]*\"|[^<>,;\"]+?)(\\s*<[^<>]*>)").matcher(line);
+		StringBuilder result = new StringBuilder();
+		while (matcher.find()) {
+			String name = matcher.group(1);
+			String lead = name.substring(0, name.length() - name.stripLeading().length());
+			String encoded = isAscii(name) ? name : lead + encodeText(name.trim().replace("\"", ""));
+			matcher.appendReplacement(result, Matcher.quoteReplacement(encoded + matcher.group(2)));
+		}
+		matcher.appendTail(result);
+		return isAscii(result.toString()) ? result.toString() : encodeText(line);
+	}
+
+	private static boolean isAscii(String value) {
+		return value.chars().allMatch(c -> c < 128);
+	}
+
+	private static String encodeText(String value) {
+		return isAscii(value) ? value : encodeWords(value);
+	}
+
+	// RFC 2047 encoded words; each word may be at most 75 characters long.
+	private static String encodeWords(String value) {
+		StringBuilder result = new StringBuilder();
+		StringBuilder chunk = new StringBuilder();
+		int chunkBytes = 0;
+		for (int codePoint : value.codePoints().toArray()) {
+			String character = new String(Character.toChars(codePoint));
+			int size = character.getBytes(StandardCharsets.UTF_8).length;
+			if (chunkBytes + size > 42) {
+				result.append(encodedWord(chunk.toString())).append(CRLF).append(" ");
+				chunk.setLength(0);
+				chunkBytes = 0;
+			}
+			chunk.append(character);
+			chunkBytes += size;
+		}
+		return result.append(encodedWord(chunk.toString())).toString();
+	}
+
+	private static String encodedWord(String text) {
+		return "=?UTF-8?B?" + Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)) + "?=";
+	}
+
+	static String toFileName(String subject, String fallback) {
+		for (String candidate : new String[] { subject, fallback }) {
+			String name = candidate == null ? "" : candidate.replaceAll("[^\\p{L}\\p{M}\\p{N}]", " ").trim();
+			if (!name.isEmpty()) {
+				// File document names are limited to 400 characters.
+				return (name.length() > 200 ? name.substring(0, 200).trim() : name) + ".eml";
+			}
+		}
+		return "Email.eml";
+	}
 	// END EXTRA CODE
 }
